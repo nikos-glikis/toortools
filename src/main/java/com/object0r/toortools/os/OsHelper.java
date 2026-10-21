@@ -229,8 +229,6 @@ public class OsHelper
     {
         try
         {
-            String s = null;
-
             Process p = null;
             if (useBash)
             {
@@ -245,32 +243,7 @@ public class OsHelper
             {
                 p = Runtime.getRuntime().exec(command);
             }
-            p.waitFor();
-
-            BufferedReader stdInput = new BufferedReader(new
-                    InputStreamReader(p.getInputStream()));
-
-            BufferedReader stdError = new BufferedReader(new
-                    InputStreamReader(p.getErrorStream()));
-
-            // read the output from the command
-            StringBuilder sb = new StringBuilder();
-            StringBuilder errorBuffer = new StringBuilder();
-            //System.out.println("Here is the standard output of the command:\n");
-            while ((s = stdInput.readLine()) != null)
-            {
-                sb.append(s).append("\n");
-                //System.out.println(s);
-            }
-
-            // read any errors from the attempted command
-            //System.out.println("Here is the standard error of the command (if any):\n");
-            while ((s = stdError.readLine()) != null)
-            {
-                errorBuffer.append(s + "\n");
-            }
-
-            return new OsCommandOutput(sb.toString(), errorBuffer.toString(), p.exitValue());
+            return readProcessOutput(p);
         }
         catch (Exception e)
         {
@@ -285,7 +258,6 @@ public class OsHelper
     {
         try
         {
-            String s = null;
             String[] cmd = {
                     "/bin/sh",
                     "-c",
@@ -293,27 +265,7 @@ public class OsHelper
             };
 
             Process p = Runtime.getRuntime().exec(cmd);
-            p.waitFor();
-
-            BufferedReader stdInput = new BufferedReader(new
-                    InputStreamReader(p.getInputStream()));
-
-            BufferedReader stdError = new BufferedReader(new
-                    InputStreamReader(p.getErrorStream()));
-
-            StringBuilder sb = new StringBuilder();
-            StringBuilder errorBuffer = new StringBuilder();
-            while ((s = stdInput.readLine()) != null)
-            {
-                sb.append(s).append("\n");
-            }
-
-            while ((s = stdError.readLine()) != null)
-            {
-                errorBuffer.append(s + "\n");
-            }
-
-            return new OsCommandOutput(sb.toString(), errorBuffer.toString(), p.exitValue());
+            return readProcessOutput(p);
         }
         catch (Exception e)
         {
@@ -321,6 +273,44 @@ public class OsHelper
             e2.setStackTrace(e.getStackTrace());
             throw e2;
         }
+    }
+
+    /**
+     * Reads stdout and stderr while the process runs, then waits for it.
+     * Reading only after waitFor() deadlocks once the output fills the OS pipe buffer (~64KB):
+     * the process blocks on write and never exits.
+     */
+    private static OsCommandOutput readProcessOutput(Process p) throws Exception
+    {
+        StringBuilder errorBuffer = new StringBuilder();
+        Thread stdErrorReader = new Thread(() -> {
+            try (BufferedReader stdError = new BufferedReader(new InputStreamReader(p.getErrorStream())))
+            {
+                String line;
+                while ((line = stdError.readLine()) != null)
+                {
+                    errorBuffer.append(line).append("\n");
+                }
+            }
+            catch (IOException ignored)
+            {
+            }
+        });
+        stdErrorReader.start();
+
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader stdInput = new BufferedReader(new InputStreamReader(p.getInputStream())))
+        {
+            String line;
+            while ((line = stdInput.readLine()) != null)
+            {
+                sb.append(line).append("\n");
+            }
+        }
+
+        p.waitFor();
+        stdErrorReader.join();
+        return new OsCommandOutput(sb.toString(), errorBuffer.toString(), p.exitValue());
     }
 
     public static void deleteFolderContentsRecursive(File folder) throws Exception
