@@ -313,7 +313,7 @@ public class Utilities
 
     public static String getBrowserUserAgent()
     {
-        return "Mozilla/5.0 (Windows NT 6.1; WOW64; rv:45.0) Gecko/20100101 Firefox/45.0";
+        return "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0";
     }
 
     public static String getIp() throws Exception
